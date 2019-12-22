@@ -89,7 +89,7 @@ def format_appeal(appeal):
     text = STUB.format(
         question=appeal.get("question_text", ""), appeal=appeal["appeal_text"]
     )
-    return {"header": header, "text": text}
+    return {"header": header, "text": text, "appeal_id": appeal["appeal_id"]}
 
 
 def get_int_from_name(name):
@@ -107,7 +107,7 @@ def upload_to_trello(args, appeals, trello_json):
     open_lists = list(filter(lambda l: not l["closed"], board["lists"]))
     day_compatible = [x for x in open_lists if args.day in x["name"]]
     target_list_id = day_compatible[0]["id"]
-    list_cards = [c for c in board["cards"] if c["idList"] == target_list_id]
+    cards = [c for c in board["cards"] if c["idList"] == target_list_id]
     names = [c["name"] for c in cards]
     existing_ids = [
         get_int_from_name(n) for n in names if get_int_from_name(n)
