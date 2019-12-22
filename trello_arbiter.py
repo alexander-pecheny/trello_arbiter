@@ -1,0 +1,166 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+import sys
+import os
+import codecs
+import json
+import argparse
+import re
+import requests
+from chgk_composer import parse_4s, reddit_format_question
+
+API = "https://trello.com/1"
+SEPARATOR = "-" * 62
+APPEAL_MARK = "Апелляция: "
+STUB = """# Текст вопроса
+
+{question}
+
+# Текст апелляции
+
+{appeal}
+
+# Вердикт
+"""
+
+
+def download_appeals_csv(args, filename):
+    req = requests.get(
+        "https://rating.chgk.info"
+        "/synch.php?download_data=download_appeals_text"
+        "&format=csv&tournament_id={}".format(args.tournament_id)
+    )
+    if req.status_code != 200:
+        sys.stderr.write(
+            "Requests error: {} {}".format(req.status_code, req.content)
+        )
+    with open(filename, "wb") as f:
+        f.write(req.content)
+
+
+def parse_appeal_header(header):
+    res = {}
+    res["appeal_id"] = int(re.search("ID: ([0-9]+)", header).group(1))
+    res["appeal_type"] = re.search("Тип: (.)", header).group(1)
+    res["question_number"] = int(
+        re.search("Вопрос №([0-9]+)", header).group(1)
+    )
+    if res["appeal_type"] == "A":
+        res["appeal_answer"] = re.search("Ответ: (.+),Статус", header).group(1)
+    return res
+
+
+def parse_single_appeal(content, packet):
+    index = content.index(APPEAL_MARK)
+    header = content[:index]
+    appeal_text = content[index + len(APPEAL_MARK) :]
+    result = parse_appeal_header(header)
+    result["appeal_text"] = appeal_text.replace("\n", "\n\n")
+    result["question_text"] = packet.get(result["question_number"], "")
+    return result
+
+
+def parse_appeals_text(filename, packet):
+    with open(filename) as f:
+        content = f.read()
+    sp = content.split(SEPARATOR)
+    sp = [x for x in sp if x]
+    return [parse_single_appeal(x, packet) for x in sp]
+
+
+def wrap_packet(packet):
+    return {
+        int(x[1]["number"]): reddit_format_question(x[1])
+        .replace(">!", "")
+        .replace("!<", "")
+        for x in packet
+        if x[0] == "Question"
+    }
+
+
+def format_appeal(appeal):
+    header = "Апелляция {aid} (вопрос {qid}, {zachet})".format(
+        aid=appeal["appeal_id"],
+        qid=appeal["question_number"],
+        zachet="снятие"
+        if "appeal_answer" not in appeal
+        else "зачёт «{}»".format(appeal["appeal_answer"]),
+    )
+    text = STUB.format(
+        question=appeal.get("question_text", ""), appeal=appeal["appeal_text"]
+    )
+    return {"header": header, "text": text}
+
+
+def upload_to_trello(args, appeals, trello_json):
+    req = requests.get(
+        "{}/boards/{}".format(API, args.board_id), params=trello_json["params"]
+    )
+    assert req.status_code == 200
+    board = req.json()
+    open_lists = list(filter(lambda l: not l["closed"], board["lists"]))
+    day_compatible = [x for x in open_lists if args.day in x["name"]]
+    target_list_id = day_compatible[0]["id"]
+    for appeal in appeals:
+        requests.post(
+            "{}/lists/{}/cards".format(API, target_list_id),
+            {
+                "key": trello_json["params"]["key"],
+                "token": trello_json["params"]["token"],
+                "desc": appeal["text"],
+                "name": appeal["header"],
+            },
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tournament_id", "-t", required=True)
+    parser.add_argument("--board_id", "-b", required=True)
+    parser.add_argument("--day", "-d", required=True)
+    parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--appeal_id_range", "-ai", required=True)
+    parser.add_argument("--redo", action="store_true")
+    parser.add_argument("--packet", "-p", required=True)
+    args = parser.parse_args()
+
+    if "-" in args.appeal_id_range:
+        aid_from, aid_to = list(map(int, args.appeal_id_range.split("-")))
+    else:
+        aid_from = int(args.appeal_id_range)
+        aid_to = aid_from
+
+    filename = "tournament-appeals-{}.txt".format(args.tournament_id)
+    if args.redo or not os.path.isfile(filename):
+        download_appeals_csv(args, filename)
+
+    with open(args.packet) as f:
+        packet = wrap_packet(parse_4s(f.read()))
+
+    appeals = parse_appeals_text(filename, packet)
+    filtered_appeals = [
+        a for a in appeals if aid_from <= a["appeal_id"] <= aid_to
+    ]
+
+    formatted_appeals = [format_appeal(a) for a in filtered_appeals]
+
+    with open(
+        "{}-{}.txt".format(args.tournament_id, args.appeal_id_range), "w"
+    ) as f:
+        f.write(
+            "\n\n---\n\n".join(
+                "{}\n\n{}".format(a["header"], a["text"])
+                for a in formatted_appeals
+            )
+        )
+    if not args.debug:
+        with open(".trello_token") as f:
+            token = f.read().strip()
+        with open("trello.json") as f:
+            trello_json = json.load(f)
+        trello_json["params"]["token"] = token
+        upload_to_trello(args, formatted_appeals, trello_json)
+
+
+if __name__ == "__main__":
+    main()
