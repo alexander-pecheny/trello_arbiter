@@ -92,6 +92,12 @@ def format_appeal(appeal):
     return {"header": header, "text": text}
 
 
+def get_int_from_name(name):
+    re_ = re.search("[0-9]+", name)
+    if re_:
+        return int(re_.group(0))
+
+
 def upload_to_trello(args, appeals, trello_json):
     req = requests.get(
         "{}/boards/{}".format(API, args.board_id), params=trello_json["params"]
@@ -101,7 +107,13 @@ def upload_to_trello(args, appeals, trello_json):
     open_lists = list(filter(lambda l: not l["closed"], board["lists"]))
     day_compatible = [x for x in open_lists if args.day in x["name"]]
     target_list_id = day_compatible[0]["id"]
-    for appeal in appeals:
+    list_cards = [c for c in board["cards"] if c["idList"] == target_list_id]
+    names = [c["name"] for c in cards]
+    existing_ids = [
+        get_int_from_name(n) for n in names if get_int_from_name(n)
+    ]
+    appeals_ = [a for a in appeals if a["appeal_id"] not in existing_ids]
+    for appeal in appeals_:
         requests.post(
             "{}/lists/{}/cards".format(API, target_list_id),
             {
