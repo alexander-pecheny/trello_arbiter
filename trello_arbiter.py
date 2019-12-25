@@ -7,6 +7,7 @@ import json
 import argparse
 import re
 import requests
+import pyexcel
 from chgk_composer import parse_4s, reddit_format_question
 
 API = "https://trello.com/1"
@@ -98,12 +99,17 @@ def get_int_from_name(name):
         return int(re_.group(0))
 
 
-def upload_to_trello(args, appeals, trello_json):
+def load_board(args, trello_json):
     req = requests.get(
         "{}/boards/{}".format(API, args.board_id), params=trello_json["params"]
     )
     assert req.status_code == 200
     board = req.json()
+    return board
+
+
+def upload_to_trello(args, appeals, trello_json):
+    board = load_board(args, trello_json)
     open_lists = list(filter(lambda l: not l["closed"], board["lists"]))
     day_compatible = [x for x in open_lists if args.day in x["name"]]
     target_list_id = day_compatible[0]["id"]
@@ -125,16 +131,103 @@ def upload_to_trello(args, appeals, trello_json):
         )
 
 
+def trello_load():
+    with open(".trello_token") as f:
+        token = f.read().strip()
+    with open("trello.json") as f:
+        trello_json = json.load(f)
+    trello_json["params"]["token"] = token
+    return trello_json
+
+
+def parse_appeal_from_card(card):
+    result = {}
+    parsed_name = re.search(
+        "Апелляция ([0-9]+) \(вопрос ([0-9]+)", card["name"]
+    )
+    if not parsed_name:
+        print("couldn't parse card {}".format(card["name"]))
+        return
+    result["appeal_id"] = int(parsed_name.group(1))
+    result["question_number"] = int(parsed_name.group(2))
+    if "зачёт" in card["name"]:
+        result["appeal_type"] = "A"
+        try:
+            result["appeal_answer"] = re.search(
+                "зачёт «(.+?)»", card["name"]
+            ).group(1)
+        except (TypeError, AttributeError):
+            print("couldn't parse card {}".format(card["name"]))
+            return
+    else:
+        result["appeal_answer"] = ""
+        result["appeal_type"] = "R"
+    try:
+        result["verdict"] = card["desc"].split("# Вердикт\n")[1].strip()
+    except IndexError:
+        print("couldn't parse card {}".format(card["name"]))
+        return
+    if (
+        "Вердикт: зачесть" in result["verdict"]
+        or "Вердикт: принять" in result["verdict"]
+    ):
+        result["verdict_short"] = "A"
+    elif "Вердикт: отклонить" in result["verdict"]:
+        result["verdict_short"] = "D"
+    else:
+        result["verdict_short"] = ""
+    return result
+
+
+def to_xlsx_row(parsed_card_appeal):
+    return [
+        parsed_card_appeal["appeal_id"],
+        parsed_card_appeal["appeal_type"],
+        parsed_card_appeal["question_number"],
+        parsed_card_appeal["appeal_answer"],
+        parsed_card_appeal["verdict_short"],
+        parsed_card_appeal["verdict"],
+    ]
+
+
+def download_verdicts(args, trello_json):
+    board = load_board(args, trello_json)
+    cards = [
+        c
+        for c in board["cards"]
+        if not c["closed"] and "ШАБЛОН" not in c["name"]
+    ]
+    parsed_appeals = [
+        parse_appeal_from_card(card)
+        for card in cards
+        if parse_appeal_from_card(card)
+    ]
+    header = [" ID", "Тип", "№", "Ответ", "Статус", "Комментарий"]
+    to_xlsx = [header] + [to_xlsx_row(appeal) for appeal in parsed_appeals]
+    xlsx_fn = "tournament-appeals-{}.xlsx".format(args.tournament_id)
+    pyexcel.save_as(dest_file_name=xlsx_fn, array=to_xlsx)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--tournament_id", "-t", required=True)
     parser.add_argument("--board_id", "-b", required=True)
-    parser.add_argument("--day", "-d", required=True)
+    parser.add_argument("--day", "-d")
     parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--appeal_id_range", "-ai", required=True)
+    parser.add_argument("--appeal_id_range", "-ai")
     parser.add_argument("--redo", action="store_true")
-    parser.add_argument("--packet", "-p", required=True)
+    parser.add_argument("--packet", "-p")
+    parser.add_argument("--verdicts", "-v", action="store_true")
     args = parser.parse_args()
+
+    if args.verdicts and not args.debug:
+        trello_json = trello_load()
+        download_verdicts(args, trello_json)
+        sys.exit(0)
+
+    assert bool(args.packet)
+    assert bool(args.day)
+    assert bool(args.appeal_id_range)
 
     if "-" in args.appeal_id_range:
         aid_from, aid_to = list(map(int, args.appeal_id_range.split("-")))
@@ -166,11 +259,7 @@ def main():
             )
         )
     if not args.debug:
-        with open(".trello_token") as f:
-            token = f.read().strip()
-        with open("trello.json") as f:
-            trello_json = json.load(f)
-        trello_json["params"]["token"] = token
+        trello_json = trello_load()
         upload_to_trello(args, formatted_appeals, trello_json)
 
 
