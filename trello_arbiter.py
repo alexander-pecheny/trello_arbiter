@@ -8,7 +8,7 @@ import argparse
 import re
 import requests
 import pyexcel
-from chgk_composer import parse_4s, reddit_format_question
+from chgksuite.composer import parse_4s, reddit_format_question
 
 API = "https://trello.com/1"
 SEPARATOR = "-" * 62
@@ -241,7 +241,6 @@ def main():
 
     with open(args.packet) as f:
         packet = wrap_packet(parse_4s(f.read()))
-
     appeals = parse_appeals_text(filename, packet)
     filtered_appeals = [
         a for a in appeals if aid_from <= a["appeal_id"] <= aid_to
