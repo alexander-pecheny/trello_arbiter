@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 import sys
 import os
-import codecs
 import json
 import argparse
 import re
@@ -32,9 +31,7 @@ def download_appeals_csv(args, filename):
         "&format=csv&tournament_id={}".format(args.tournament_id)
     )
     if req.status_code != 200:
-        sys.stderr.write(
-            "Requests error: {} {}".format(req.status_code, req.content)
-        )
+        sys.stderr.write("Requests error: {} {}".format(req.status_code, req.content))
     with open(filename, "wb") as f:
         f.write(req.content)
 
@@ -43,9 +40,7 @@ def parse_appeal_header(header):
     res = {}
     res["appeal_id"] = int(re.search("ID: ([0-9]+)", header).group(1))
     res["appeal_type"] = re.search("Тип: (.)", header).group(1)
-    res["question_number"] = int(
-        re.search("Вопрос №([0-9]+)", header).group(1)
-    )
+    res["question_number"] = int(re.search("Вопрос №([0-9]+)", header).group(1))
     if res["appeal_type"] == "A":
         res["appeal_answer"] = re.search("Ответ: (.+),Статус", header).group(1)
     return res
@@ -115,9 +110,7 @@ def upload_to_trello(args, appeals, trello_json):
     target_list_id = day_compatible[0]["id"]
     cards = [c for c in board["cards"] if c["idList"] == target_list_id]
     names = [c["name"] for c in cards]
-    existing_ids = [
-        get_int_from_name(n) for n in names if get_int_from_name(n)
-    ]
+    existing_ids = [get_int_from_name(n) for n in names if get_int_from_name(n)]
     appeals_ = [a for a in appeals if a["appeal_id"] not in existing_ids]
     for appeal in appeals_:
         requests.post(
@@ -142,9 +135,7 @@ def trello_load():
 
 def parse_appeal_from_card(card):
     result = {}
-    parsed_name = re.search(
-        "Апелляция ([0-9]+) \(вопрос ([0-9]+)", card["name"]
-    )
+    parsed_name = re.search("Апелляция ([0-9]+) \(вопрос ([0-9]+)", card["name"])
     if not parsed_name:
         print("couldn't parse card {}".format(card["name"]))
         return
@@ -153,9 +144,7 @@ def parse_appeal_from_card(card):
     if "зачёт" in card["name"]:
         result["appeal_type"] = "A"
         try:
-            result["appeal_answer"] = re.search(
-                "зачёт «(.+?)»", card["name"]
-            ).group(1)
+            result["appeal_answer"] = re.search("зачёт «(.+?)»", card["name"]).group(1)
         except (TypeError, AttributeError):
             print("couldn't parse card {}".format(card["name"]))
             return
@@ -192,15 +181,9 @@ def to_xlsx_row(parsed_card_appeal):
 
 def download_verdicts(args, trello_json):
     board = load_board(args, trello_json)
-    cards = [
-        c
-        for c in board["cards"]
-        if not c["closed"] and "ШАБЛОН" not in c["name"]
-    ]
+    cards = [c for c in board["cards"] if not c["closed"] and "ШАБЛОН" not in c["name"]]
     parsed_appeals = [
-        parse_appeal_from_card(card)
-        for card in cards
-        if parse_appeal_from_card(card)
+        parse_appeal_from_card(card) for card in cards if parse_appeal_from_card(card)
     ]
     header = [" ID", "Тип", "№", "Ответ", "Статус", "Комментарий"]
     to_xlsx = [header] + [to_xlsx_row(appeal) for appeal in parsed_appeals]
@@ -239,22 +222,20 @@ def main():
     if args.redo or not os.path.isfile(filename):
         download_appeals_csv(args, filename)
 
+    cwd = os.getcwd()
+    os.chdir(os.path.dirname(os.path.abspath(args.packet)))
     with open(args.packet) as f:
         packet = wrap_packet(parse_4s(f.read()))
+    os.chdir(cwd)
     appeals = parse_appeals_text(filename, packet)
-    filtered_appeals = [
-        a for a in appeals if aid_from <= a["appeal_id"] <= aid_to
-    ]
+    filtered_appeals = [a for a in appeals if aid_from <= a["appeal_id"] <= aid_to]
 
     formatted_appeals = [format_appeal(a) for a in filtered_appeals]
 
-    with open(
-        "{}-{}.txt".format(args.tournament_id, args.appeal_id_range), "w"
-    ) as f:
+    with open("{}-{}.txt".format(args.tournament_id, args.appeal_id_range), "w") as f:
         f.write(
             "\n\n---\n\n".join(
-                "{}\n\n{}".format(a["header"], a["text"])
-                for a in formatted_appeals
+                "{}\n\n{}".format(a["header"], a["text"]) for a in formatted_appeals
             )
         )
     if not args.debug:
