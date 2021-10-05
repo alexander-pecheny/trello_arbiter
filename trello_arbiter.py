@@ -3,6 +3,7 @@
 import sys
 import os
 import json
+import toml
 import argparse
 import re
 import requests
@@ -115,13 +116,16 @@ def load_board(args, trello_json):
 def upload_to_trello(args, appeals, trello_json):
     board = load_board(args, trello_json)
     open_lists = list(filter(lambda l: not l["closed"], board["lists"]))
-    day_compatible = [x for x in open_lists if args.day in x["name"]]
-    target_list_id = day_compatible[0]["id"]
+    target_list_search = [x for x in open_lists if args.list_name in x["name"]]
+    target_list_id = target_list_search[0]["id"]
     cards = [c for c in board["cards"] if c["idList"] == target_list_id]
     names = [c["name"] for c in cards]
     existing_ids = [get_int_from_name(n) for n in names if get_int_from_name(n)]
     appeals_ = [a for a in appeals if a["appeal_id"] not in existing_ids]
+    if not appeals_:
+        print("no new appeals to upload")
     for appeal in appeals_:
+        print(f"uploading appeal {appeal['appeal_id']}...")
         requests.post(
             "{}/lists/{}/cards".format(API, target_list_id),
             {
@@ -202,9 +206,10 @@ def download_verdicts(args, trello_json):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tournament_id", "-t", required=True)
-    parser.add_argument("--board_id", "-b", required=True)
-    parser.add_argument("--day", "-d")
+    parser.add_argument("--tournament_id", "-t")
+    parser.add_argument("--board_id", "-b")
+    parser.add_argument("--config", "-c")
+    parser.add_argument("--list_name", "-l")
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--appeal_id_range", "-ai")
     parser.add_argument("--redo", action="store_true")
@@ -212,18 +217,26 @@ def main():
     parser.add_argument("--verdicts", "-v", action="store_true")
     args = parser.parse_args()
 
+    if args.config:
+        with open(args.config, "r", encoding="utf8") as f:
+            config = toml.loads(f.read())
+        for key in config:
+            setattr(args, key, config[key])
+
+    assert bool(args.tournament_id)
+    assert bool(args.board_id)
+
     if args.verdicts and not args.debug:
         trello_json = trello_load()
         download_verdicts(args, trello_json)
         sys.exit(0)
 
     assert bool(args.packet)
-    assert bool(args.day)
-    assert bool(args.appeal_id_range)
+    assert bool(args.list_name)
 
-    if "-" in args.appeal_id_range:
+    if "-" in (args.appeal_id_range or ""):
         aid_from, aid_to = list(map(int, args.appeal_id_range.split("-")))
-    else:
+    elif args.appeal_id_range:
         aid_from = int(args.appeal_id_range)
         aid_to = aid_from
 
@@ -237,7 +250,10 @@ def main():
         packet = wrap_packet(parse_4s(f.read()))
     os.chdir(cwd)
     appeals = parse_appeals_text(filename, packet)
-    filtered_appeals = [a for a in appeals if aid_from <= a["appeal_id"] <= aid_to]
+    if args.appeal_id_range:
+        filtered_appeals = [a for a in appeals if aid_from <= a["appeal_id"] <= aid_to]
+    else:
+        filtered_appeals = appeals
 
     formatted_appeals = [format_appeal(a) for a in filtered_appeals]
 
