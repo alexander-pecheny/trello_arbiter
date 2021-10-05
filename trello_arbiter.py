@@ -34,11 +34,11 @@ def reddit_format_question(question):
     return exporter.reddit_format_question(question)
 
 
-def download_appeals_csv(args, filename):
+def download_appeals_csv(tournament_id, filename):
     req = requests.get(
         "https://rating.chgk.info"
         "/synch.php?download_data=download_appeals_text"
-        "&format=csv&tournament_id={}".format(args.tournament_id)
+        "&format=csv&tournament_id={}".format(tournament_id)
     )
     if req.status_code != 200:
         sys.stderr.write("Requests error: {} {}".format(req.status_code, req.content))
@@ -240,16 +240,20 @@ def main():
         aid_from = int(args.appeal_id_range)
         aid_to = aid_from
 
-    filename = "tournament-appeals-{}.txt".format(args.tournament_id)
-    if args.redo or not os.path.isfile(filename):
-        download_appeals_csv(args, filename)
+    appeals_filenames = []
+    for tournament_id in args.tournament_id.split(","):
+        filename = "tournament-appeals-{}.txt".format(tournament_id)
+        if args.redo or not os.path.isfile(filename):
+            download_appeals_csv(tournament_id, filename)
 
     cwd = os.getcwd()
     os.chdir(os.path.dirname(os.path.abspath(args.packet)))
     with open(args.packet) as f:
         packet = wrap_packet(parse_4s(f.read()))
     os.chdir(cwd)
-    appeals = parse_appeals_text(filename, packet)
+    appeals = []
+    for filename in appeals_filenames:
+        appeals.extend(parse_appeals_text(filename, packet))
     if args.appeal_id_range:
         filtered_appeals = [a for a in appeals if aid_from <= a["appeal_id"] <= aid_to]
     else:
