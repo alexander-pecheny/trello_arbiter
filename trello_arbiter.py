@@ -7,7 +7,8 @@ import argparse
 import re
 import requests
 import pyexcel
-from chgksuite.composer import parse_4s, reddit_format_question
+from chgksuite.composer import parse_4s, RedditExporter
+from chgksuite.common import DefaultNamespace, get_source_dirs
 
 API = "https://trello.com/1"
 SEPARATOR = "-" * 62
@@ -22,6 +23,14 @@ STUB = """# Текст вопроса
 
 # Вердикт
 """
+
+dummy = DefaultNamespace()
+sourcedir, resourcedir = get_source_dirs()
+dummy.labels_file = os.path.join(resourcedir, "labels_ru.toml")
+exporter = RedditExporter([], dummy, {})
+
+def reddit_format_question(question):
+    return exporter.reddit_format_question(question)
 
 
 def download_appeals_csv(args, filename):
