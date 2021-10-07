@@ -245,6 +245,7 @@ def main():
         filename = "tournament-appeals-{}.txt".format(tournament_id)
         if args.redo or not os.path.isfile(filename):
             download_appeals_csv(tournament_id, filename)
+            appeals_filenames.append(filename)
 
     cwd = os.getcwd()
     os.chdir(os.path.dirname(os.path.abspath(args.packet)))
