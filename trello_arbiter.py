@@ -30,6 +30,7 @@ sourcedir, resourcedir = get_source_dirs()
 dummy.labels_file = os.path.join(resourcedir, "labels_ru.toml")
 exporter = RedditExporter([], dummy, {})
 
+
 def reddit_format_question(question):
     return exporter.reddit_format_question(question)
 
@@ -41,9 +42,16 @@ def download_appeals_csv(tournament_id, filename):
         "&format=csv&tournament_id={}".format(tournament_id)
     )
     if req.status_code != 200:
-        sys.stderr.write("Requests error: {} {}".format(req.status_code, req.content))
+        sys.stderr.write("Requests error: {} {}\n".format(req.status_code, req.text))
+        return False
+    if "<html" in req.text:
+        sys.stderr.write(
+            f"Html output instead of text (possibly no appeals for {tournament_id})\n"
+        )
+        return False
     with open(filename, "wb") as f:
         f.write(req.content)
+    return True
 
 
 def parse_appeal_header(header):
@@ -244,8 +252,9 @@ def main():
     for tournament_id in args.tournament_id.split(","):
         filename = "tournament-appeals-{}.txt".format(tournament_id)
         if args.redo or not os.path.isfile(filename):
-            download_appeals_csv(tournament_id, filename)
-            appeals_filenames.append(filename)
+            success = download_appeals_csv(tournament_id, filename)
+            if success:
+                appeals_filenames.append(filename)
 
     cwd = os.getcwd()
     os.chdir(os.path.dirname(os.path.abspath(args.packet)))
