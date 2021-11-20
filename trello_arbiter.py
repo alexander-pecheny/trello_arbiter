@@ -200,9 +200,16 @@ def to_xlsx_row(parsed_card_appeal):
     ]
 
 
-def download_verdicts(args, trello_json):
+def download_verdicts(args, appeals, trello_json):
     board = load_board(args, trello_json)
-    cards = [c for c in board["cards"] if not c["closed"] and "ШАБЛОН" not in c["name"]]
+    appeal_ids = {x["appeal_id"] for x in appeals}
+    cards = [
+        c
+        for c in board["cards"]
+        if get_int_from_name(c["name"]) in appeal_ids
+        and not c["closed"]
+        and "ШАБЛОН" not in c["name"]
+    ]
     parsed_appeals = [
         parse_appeal_from_card(card) for card in cards if parse_appeal_from_card(card)
     ]
@@ -233,11 +240,6 @@ def main():
 
     assert bool(args.tournament_id)
     assert bool(args.board_id)
-
-    if args.verdicts and not args.debug:
-        trello_json = trello_load()
-        download_verdicts(args, trello_json)
-        sys.exit(0)
 
     assert bool(args.packet)
     assert bool(args.list_name)
@@ -277,7 +279,11 @@ def main():
                 "{}\n\n{}".format(a["header"], a["text"]) for a in formatted_appeals
             )
         )
-    if not args.debug:
+    if args.verdicts and not args.debug:
+        trello_json = trello_load()
+        download_verdicts(args, appeals, trello_json)
+        sys.exit(0)
+    if not args.verdicts and not args.debug:
         trello_json = trello_load()
         upload_to_trello(args, formatted_appeals, trello_json)
 
