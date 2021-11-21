@@ -35,51 +35,27 @@ def reddit_format_question(question):
     return exporter.reddit_format_question(question)
 
 
-def download_appeals_csv(tournament_id, filename):
+def download_appeals(tournament_id, packet):
     req = requests.get(
-        "https://rating.chgk.info"
-        "/synch.php?download_data=download_appeals_text"
-        "&format=csv&tournament_id={}".format(tournament_id)
+        f"https://api.rating.chgk.net/tournaments/{tournament_id}/appeals.json"
     )
     if req.status_code != 200:
         sys.stderr.write("Requests error: {} {}\n".format(req.status_code, req.text))
         return False
-    if "<html" in req.text:
-        sys.stderr.write(
-            f"Html output instead of text (possibly no appeals for {tournament_id})\n"
-        )
-        return False
-    with open(filename, "wb") as f:
-        f.write(req.content)
-    return True
-
-
-def parse_appeal_header(header):
-    res = {}
-    res["appeal_id"] = int(re.search("ID: ([0-9]+)", header).group(1))
-    res["appeal_type"] = re.search("Тип: (.)", header).group(1)
-    res["question_number"] = int(re.search("Вопрос №([0-9]+)", header).group(1))
-    if res["appeal_type"] == "A":
-        res["appeal_answer"] = re.search("Ответ: (.+),Статус", header).group(1)
-    return res
-
-
-def parse_single_appeal(content, packet):
-    index = content.index(APPEAL_MARK)
-    header = content[:index]
-    appeal_text = content[index + len(APPEAL_MARK) :]
-    result = parse_appeal_header(header)
-    result["appeal_text"] = appeal_text.replace("\n", "\n\n")
-    result["question_text"] = packet.get(result["question_number"], "")
+    result = []
+    appeals = req.json()
+    for appeal in appeals:
+        item = {
+            "appeal_id": appeal["id"],
+            "appeal_type": appeal["type"],
+            "question_number": appeal["questionNumber"],
+            "appeal_text": appeal["appeal"].replace("\r", ""),
+            "question_text": packet.get(appeal["questionNumber"], ""),
+        }
+        if item["appeal_type"] == "A":
+            item["appeal_answer"] = appeal["answer"]
+        result.append(item)
     return result
-
-
-def parse_appeals_text(filename, packet):
-    with open(filename) as f:
-        content = f.read()
-    sp = content.split(SEPARATOR)
-    sp = [x for x in sp if x]
-    return [parse_single_appeal(x, packet) for x in sp]
 
 
 def wrap_packet(packet):
@@ -226,8 +202,6 @@ def main():
     parser.add_argument("--config", "-c")
     parser.add_argument("--list_name", "-l")
     parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--appeal_id_range", "-ai")
-    parser.add_argument("--redo", action="store_true")
     parser.add_argument("--packet", "-p")
     parser.add_argument("--verdicts", "-v", action="store_true")
     args = parser.parse_args()
@@ -244,41 +218,18 @@ def main():
     assert bool(args.packet)
     assert bool(args.list_name)
 
-    if "-" in (args.appeal_id_range or ""):
-        aid_from, aid_to = list(map(int, args.appeal_id_range.split("-")))
-    elif args.appeal_id_range:
-        aid_from = int(args.appeal_id_range)
-        aid_to = aid_from
-
-    appeals_filenames = []
-    for tournament_id in args.tournament_id.split(","):
-        filename = "tournament-appeals-{}.txt".format(tournament_id)
-        if args.redo or not os.path.isfile(filename):
-            success = download_appeals_csv(tournament_id, filename)
-            if success:
-                appeals_filenames.append(filename)
-
     cwd = os.getcwd()
     os.chdir(os.path.dirname(os.path.abspath(args.packet)))
     with open(args.packet) as f:
         packet = wrap_packet(parse_4s(f.read()))
     os.chdir(cwd)
+
     appeals = []
-    for filename in appeals_filenames:
-        appeals.extend(parse_appeals_text(filename, packet))
-    if args.appeal_id_range:
-        filtered_appeals = [a for a in appeals if aid_from <= a["appeal_id"] <= aid_to]
-    else:
-        filtered_appeals = appeals
+    for tournament_id in args.tournament_id.split(","):
+        appeals.extend(download_appeals(tournament_id, packet))
 
-    formatted_appeals = [format_appeal(a) for a in filtered_appeals]
+    formatted_appeals = [format_appeal(a) for a in appeals]
 
-    with open("{}-{}.txt".format(args.tournament_id, args.appeal_id_range), "w") as f:
-        f.write(
-            "\n\n---\n\n".join(
-                "{}\n\n{}".format(a["header"], a["text"]) for a in formatted_appeals
-            )
-        )
     if args.verdicts and not args.debug:
         trello_json = trello_load()
         download_verdicts(args, appeals, trello_json)
