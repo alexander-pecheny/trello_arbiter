@@ -41,7 +41,7 @@ def download_appeals(tournament_id, packet):
     )
     if req.status_code != 200:
         sys.stderr.write("Requests error: {} {}\n".format(req.status_code, req.text))
-        return False
+        sys.exit(1)
     result = []
     appeals = req.json()
     for appeal in appeals:
