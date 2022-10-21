@@ -6,10 +6,14 @@ import json
 import toml
 import argparse
 import re
+import functools
 import requests
 import pyexcel
 from chgksuite.composer import parse_4s, RedditExporter
-from chgksuite.common import DefaultNamespace, get_source_dirs
+from chgksuite.common import DefaultNamespace, get_source_dirs, get_chgksuite_dir
+
+_open = open
+open = functools.partial(_open, encoding="utf8")
 
 API = "https://trello.com/1"
 SEPARATOR = "-" * 62
@@ -122,7 +126,8 @@ def upload_to_trello(args, appeals, trello_json):
 
 
 def trello_load():
-    with open(".trello_token") as f:
+    token_path = os.path.join(get_chgksuite_dir(), ".trello_token")
+    with open(token_path) as f:
         token = f.read().strip()
     with open("trello.json") as f:
         trello_json = json.load(f)
@@ -207,7 +212,7 @@ def main():
     args = parser.parse_args()
 
     if args.config:
-        with open(args.config, "r", encoding="utf8") as f:
+        with open(args.config, "r") as f:
             config = toml.loads(f.read())
         for key in config:
             setattr(args, key, config[key])
