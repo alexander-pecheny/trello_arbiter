@@ -184,11 +184,15 @@ def to_xlsx_row(parsed_card_appeal):
 def download_verdicts(args, appeals, trello_json):
     board = load_board(args, trello_json)
     appeal_ids = {x["appeal_id"] for x in appeals}
+    open_lists = {
+        x["id"] for x in board["lists"] if not x["closed"]
+    }
     cards = [
         c
         for c in board["cards"]
         if get_int_from_name(c["name"]) in appeal_ids
         and not c["closed"]
+        and c["idList"] in open_lists
         and "ШАБЛОН" not in c["name"]
     ]
     parsed_appeals = [
