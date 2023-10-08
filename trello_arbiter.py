@@ -11,6 +11,7 @@ import requests
 import pyexcel
 from chgksuite.composer import parse_4s, RedditExporter
 from chgksuite.common import DefaultNamespace, get_source_dirs, get_chgksuite_dir
+from chgksuite.trello import fix_trello_new_editor_links
 
 _open = open
 open = functools.partial(_open, encoding="utf8")
@@ -154,7 +155,9 @@ def parse_appeal_from_card(card):
         result["appeal_answer"] = ""
         result["appeal_type"] = "R"
     try:
-        result["verdict"] = card["desc"].split("# Вердикт\n")[1].strip()
+        result["verdict"] = fix_trello_new_editor_links(
+            card["desc"].split("# Вердикт\n")[1].strip()
+        )
     except IndexError:
         print("couldn't parse card {}".format(card["name"]))
         return
@@ -184,9 +187,7 @@ def to_xlsx_row(parsed_card_appeal):
 def download_verdicts(args, appeals, trello_json):
     board = load_board(args, trello_json)
     appeal_ids = {x["appeal_id"] for x in appeals}
-    open_lists = {
-        x["id"] for x in board["lists"] if not x["closed"]
-    }
+    open_lists = {x["id"] for x in board["lists"] if not x["closed"]}
     cards = [
         c
         for c in board["cards"]
