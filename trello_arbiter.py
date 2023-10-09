@@ -1,16 +1,17 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-import sys
-import os
-import json
-import toml
 import argparse
-import re
 import functools
-import requests
+import json
+import os
+import re
+import sys
+
 import pyexcel
-from chgksuite.composer import parse_4s, RedditExporter
-from chgksuite.common import DefaultNamespace, get_source_dirs, get_chgksuite_dir
+import requests
+import toml
+from chgksuite.common import DefaultNamespace, get_chgksuite_dir, get_source_dirs
+from chgksuite.composer import RedditExporter, parse_4s
 from chgksuite.trello import fix_trello_new_editor_links
 
 _open = open
@@ -161,6 +162,7 @@ def parse_appeal_from_card(card):
     except IndexError:
         print("couldn't parse card {}".format(card["name"]))
         return
+    result["verdict"] = result["verdict"].replace("\\_", "_")
     if (
         "Вердикт: зачесть" in result["verdict"]
         or "Вердикт: принять" in result["verdict"]
