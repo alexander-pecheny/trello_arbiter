@@ -85,7 +85,7 @@ def format_appeal(appeal):
     text = STUB.format(
         question=appeal.get("question_text", ""), appeal=appeal["appeal_text"]
     )
-    return {"header": header, "text": text, "appeal_id": appeal["appeal_id"]}
+    return {"header": header, "text": text, "appeal_id": appeal["appeal_id"], "question_number": appeal["question_number"]}
 
 
 def get_int_from_name(name):
@@ -240,7 +240,10 @@ def main():
     for tournament_id in args.tournament_id.split(","):
         appeals.extend(download_appeals(tournament_id, packet))
 
-    formatted_appeals = [format_appeal(a) for a in appeals]
+    formatted_appeals = sorted(
+        [format_appeal(a) for a in appeals],
+        key=lambda x: (x["question_number"], x["appeal_id"])
+    )
 
     if args.verdicts and not args.debug:
         trello_json = trello_load()
