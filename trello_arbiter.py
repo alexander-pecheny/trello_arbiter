@@ -144,6 +144,8 @@ def get_sorting(card):
 
 
 def determine_largest_ordered_sublist(lst):
+    if not lst:
+        return []
     dd = defaultdict(list)
     i = len(lst) - 1
     while i >= 1:
@@ -153,16 +155,21 @@ def determine_largest_ordered_sublist(lst):
                 dd[i].append(j)
             j -= 1
         i -= 1
-    result = []
-    last_val = None
-    for key in dd:
-        last_val = dd[key]
-        result.append(key)
-    if last_val:
-        result.append(min(last_val))
-    if not result:
+    if not dd:
         return [0]
-    return result[::-1]
+    ks = list(dd)
+    for key in ks:
+        prev = None
+        new_val = []
+        for el in dd[key]:
+            if prev is not None and el not in dd[prev]:
+                pass
+            else:
+                new_val.append(el)
+            prev = el
+        dd[key] = new_val
+    srt = sorted(dd, key=lambda x: (len(dd[x]), -x), reverse=True)
+    return ([srt[0]] + dd[srt[0]])[::-1]
 
 
 class Change(NamedTuple):
