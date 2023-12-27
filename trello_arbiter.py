@@ -1,11 +1,14 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 import argparse
+import copy
 import functools
 import json
 import os
 import re
 import sys
+from collections import defaultdict
+from typing import NamedTuple
 
 import pyexcel
 import requests
@@ -85,7 +88,12 @@ def format_appeal(appeal):
     text = STUB.format(
         question=appeal.get("question_text", ""), appeal=appeal["appeal_text"]
     )
-    return {"header": header, "text": text, "appeal_id": appeal["appeal_id"], "question_number": appeal["question_number"]}
+    return {
+        "header": header,
+        "text": text,
+        "appeal_id": appeal["appeal_id"],
+        "question_number": appeal["question_number"],
+    }
 
 
 def get_int_from_name(name):
@@ -95,20 +103,107 @@ def get_int_from_name(name):
 
 
 def load_board(args, trello_json):
+    print(f"loading cards from board {args.board_id}...")
     req = requests.get(
         "{}/boards/{}".format(API, args.board_id), params=trello_json["params"]
     )
     assert req.status_code == 200
     board = req.json()
+    print("cards loaded!")
     return board
 
 
-def upload_to_trello(args, appeals, trello_json):
+class CardsAndList(NamedTuple):
+    list_id: str
+    cards: list[dict]
+
+
+def get_list_cards(args, trello_json):
     board = load_board(args, trello_json)
-    open_lists = list(filter(lambda l: not l["closed"], board["lists"]))
+    open_lists = list(filter(lambda lst: not lst["closed"], board["lists"]))
     target_list_search = [x for x in open_lists if args.list_name in x["name"]]
     target_list_id = target_list_search[0]["id"]
     cards = [c for c in board["cards"] if c["idList"] == target_list_id]
+    return CardsAndList(cards=cards, list_id=target_list_id)
+
+
+def get_sorting(card):
+    name = card["name"]
+    sp = name.split()
+    appeal_id = int(sp[1])
+    question_number = int(sp[3].replace(",", ""))
+    if "зачёт" in name:
+        try:
+            part = re.search("«(.+)»", name).group(0)
+        except Exception as e:
+            print(f"couldn't get answer from {part}: {type(e)} {e}", file=sys.stderr)
+            part = "___"
+    else:
+        part = "___"
+    return (question_number, part, appeal_id)
+
+
+def determine_largest_ordered_sublist(lst):
+    dd = defaultdict(list)
+    i = len(lst) - 1
+    while i >= 1:
+        j = i - 1
+        while j >= 0:
+            if lst[j] < lst[i]:
+                dd[i].append(j)
+            j -= 1
+        i -= 1
+    result = []
+    last_val = None
+    for key in dd:
+        last_val = dd[key]
+        result.append(key)
+    if last_val:
+        result.append(min(last_val))
+    if not result:
+        return [0]
+    return result[::-1]
+
+
+class Change(NamedTuple):
+    card_id: str
+    pos: int
+
+
+def get_pos_changes(cards):
+    pos_list = [x["pos"] for x in cards]
+    sublist = determine_largest_ordered_sublist(pos_list)
+    new_cards = copy.deepcopy(cards)
+
+    changes = []
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(cards)):
+            if i in sublist:
+                continue
+            if new_cards[i]["pos"] == cards[i]["pos"]:
+                if i + 1 in sublist:
+                    new_cards[i]["pos"] = round(new_cards[i + 1]["pos"] - 1)
+                    changed = True
+                elif i - 1 in sublist:
+                    new_cards[i]["pos"] = round(new_cards[i - 1]["pos"] + 1)
+                    changed = True
+    changed = True
+    while changed:
+        changed = False
+        for i in range(1, len(new_cards)):
+            if new_cards[i]["pos"] == new_cards[i - 1]["pos"]:
+                new_cards[i]["pos"] += 1
+                changed = True
+    for i in range(1, len(new_cards)):
+        if new_cards[i]["pos"] != cards[i]["pos"]:
+            changes.append(Change(card_id=new_cards[i]["id"], pos=new_cards[i]["pos"]))
+    return changes
+
+
+def upload_to_trello(args, appeals, trello_json):
+    target_list_id, cards = get_list_cards(args, trello_json)
     names = [c["name"] for c in cards]
     existing_ids = [get_int_from_name(n) for n in names if get_int_from_name(n)]
     appeals_ = [a for a in appeals if a["appeal_id"] not in existing_ids]
@@ -125,6 +220,25 @@ def upload_to_trello(args, appeals, trello_json):
                 "name": appeal["header"],
             },
         )
+    if appeals_:
+        print("downloading cards once again to fix sorting")
+        target_list_id, cards = get_list_cards(args, trello_json)
+    cards = sorted(cards, key=get_sorting)
+    for c in cards:
+        print(f"name: {c['name']}, pos: {c['pos']}")
+    changes = get_pos_changes(cards)
+    if not changes:
+        print("list is already sorted, no need to sort!")
+    for change in changes:
+        card_url = f"{API}/cards/{change.card_id}"
+        print(f"changing pos for card {change.card_id} to {change.pos}...")
+        payload = {
+            "key": trello_json["params"]["key"],
+            "token": trello_json["params"]["token"],
+            "pos": change.pos,
+        }
+        req = requests.put(card_url, params=payload)
+        assert req.status_code == 200
 
 
 def trello_load():
@@ -238,11 +352,12 @@ def main():
 
     appeals = []
     for tournament_id in args.tournament_id.split(","):
+        print(f"downloading appeals from {tournament_id}...")
         appeals.extend(download_appeals(tournament_id, packet))
 
     formatted_appeals = sorted(
         [format_appeal(a) for a in appeals],
-        key=lambda x: (x["question_number"], x["appeal_id"])
+        key=lambda x: (x["question_number"], x["appeal_id"]),
     )
 
     if args.verdicts and not args.debug:
