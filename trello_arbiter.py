@@ -180,32 +180,18 @@ class Change(NamedTuple):
 def get_pos_changes(cards):
     pos_list = [x["pos"] for x in cards]
     sublist = determine_largest_ordered_sublist(pos_list)
-    new_cards = copy.deepcopy(cards)
-
+    prev = None
     changes = []
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(cards)):
-            if i in sublist:
-                continue
-            if new_cards[i]["pos"] == cards[i]["pos"]:
-                if i + 1 in sublist:
-                    new_cards[i]["pos"] = round(new_cards[i + 1]["pos"] - 1)
-                    changed = True
-                elif i - 1 in sublist:
-                    new_cards[i]["pos"] = round(new_cards[i - 1]["pos"] + 1)
-                    changed = True
-    changed = True
-    while changed:
-        changed = False
-        for i in range(1, len(new_cards)):
-            if new_cards[i]["pos"] == new_cards[i - 1]["pos"]:
-                new_cards[i]["pos"] += 1
-                changed = True
-    for i in range(1, len(new_cards)):
-        if new_cards[i]["pos"] != cards[i]["pos"]:
-            changes.append(Change(card_id=new_cards[i]["id"], pos=new_cards[i]["pos"]))
+    for i, card in enumerate(cards):
+        if i not in sublist:
+            if prev:
+                changes.append(Change(card_id=card["id"], pos=prev["pos"] + 1))
+            else:
+                ref_card = cards[sublist[0]]
+                changes.append(
+                    Change(card_id=card["id"]), pos=ref_card["pos"] - (sublist[0] - i)
+                )
+        prev = card
     return changes
 
 
