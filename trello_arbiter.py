@@ -143,33 +143,20 @@ def get_sorting(card):
     return (question_number, part, appeal_id)
 
 
-def determine_largest_ordered_sublist(lst):
+def determine_longest_ordered_sublist(lst):
     if not lst:
         return []
-    dd = defaultdict(list)
-    i = len(lst) - 1
-    while i >= 1:
-        j = i - 1
-        while j >= 0:
-            if lst[j] < lst[i]:
-                dd[i].append(j)
-            j -= 1
-        i -= 1
-    if not dd:
-        return [0]
-    ks = list(dd)
-    for key in ks:
-        prev = None
-        new_val = []
-        for el in dd[key]:
-            if prev is not None and el not in dd[prev]:
-                pass
-            else:
-                new_val.append(el)
-            prev = el
-        dd[key] = new_val
-    srt = sorted(dd, key=lambda x: (len(dd[x]), -x), reverse=True)
-    return ([srt[0]] + dd[srt[0]])[::-1]
+    max_sublist = []
+    for i in range(0, len(lst) - 1):
+        if len(max_sublist) >= (len(lst) - i):
+            break
+        curr_sublist = [i]
+        for j in range(i + 1, len(lst)):
+            if lst[j] > lst[curr_sublist[-1]]:
+                curr_sublist.append(j)
+        if len(curr_sublist) > len(max_sublist):
+            max_sublist = curr_sublist
+    return max_sublist
 
 
 class Change(NamedTuple):
@@ -179,7 +166,7 @@ class Change(NamedTuple):
 
 def get_pos_changes(cards):
     pos_list = [x["pos"] for x in cards]
-    sublist = determine_largest_ordered_sublist(pos_list)
+    sublist = determine_longest_ordered_sublist(pos_list)
     prev = None
     changes = []
     for i, card in enumerate(cards):
@@ -246,7 +233,7 @@ def trello_load():
 
 def parse_appeal_from_card(card):
     result = {}
-    parsed_name = re.search("Апелляция ([0-9]+) \(вопрос ([0-9]+)", card["name"])
+    parsed_name = re.search("Апелляция ([0-9]+) \\(вопрос ([0-9]+)", card["name"])
     if not parsed_name:
         print("couldn't parse card {}".format(card["name"]))
         return
