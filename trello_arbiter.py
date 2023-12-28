@@ -147,11 +147,16 @@ def determine_longest_ordered_sublist(lst):
     if not lst:
         return []
     max_sublist = []
+    potential_starts = []
     for i in range(0, len(lst) - 1):
         if len(max_sublist) >= (len(lst) - i):
             break
+        if i > 0 and (i not in potential_starts or i in max_sublist):
+            continue
         curr_sublist = [i]
         for j in range(i + 1, len(lst)):
+            if i == 0 and lst[j] > lst[j - 1]:
+                potential_starts.append(j - 1)
             if lst[j] > lst[curr_sublist[-1]]:
                 curr_sublist.append(j)
         if len(curr_sublist) > len(max_sublist):
@@ -168,18 +173,24 @@ def get_pos_changes(cards):
     pos_list = [x["pos"] for x in cards]
     sublist = determine_longest_ordered_sublist(pos_list)
     prev = None
-    changes = []
+    changes = {}
+    prev_pos = None
+
     for i, card in enumerate(cards):
         if i not in sublist:
             if prev:
-                changes.append(Change(card_id=card["id"], pos=prev["pos"] + 1))
+                changes[card["id"]] = prev_pos + 1
             else:
                 ref_card = cards[sublist[0]]
-                changes.append(
-                    Change(card_id=card["id"]), pos=ref_card["pos"] - (sublist[0] - i)
-                )
+                new_pos = ref_card["pos"] - (sublist[0] - i)
+                if new_pos <= 0:
+                    new_pos = 1
+                changes[card["id"]] = new_pos
+        elif prev and card["pos"] <= prev_pos:
+            changes[card["id"]] = prev_pos + 1
         prev = card
-    return changes
+        prev_pos = changes.get(prev["id"]) or prev["pos"]
+    return [Change(card_id=k, pos=v) for k, v in changes.items()]
 
 
 def upload_to_trello(args, appeals, trello_json):
