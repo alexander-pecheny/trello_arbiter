@@ -1,13 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 import argparse
-import copy
 import functools
 import json
 import os
 import re
 import sys
-from collections import defaultdict
 from typing import NamedTuple
 
 import pyexcel
