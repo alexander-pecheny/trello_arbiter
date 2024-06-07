@@ -21,6 +21,8 @@ open = functools.partial(_open, encoding="utf8")
 API = "https://trello.com/1"
 SEPARATOR = "-" * 62
 APPEAL_MARK = "Апелляция: "
+APPEAL_SEP = "--------------------------------------------------------------"
+RE_APPEAL = re.compile("""ID: (?P<id>[0-9]+),Тип: (?P<type>[A-ZА-Я]),Вопрос №(?P<question_number>[0-9]+)(,Ответ: (?P<answer>.+?))?,Статус: (?P<status>[A-ZА-Я]),Апелляция:(?P<appeal_text>.*)""", flags=re.DOTALL)
 STUB = """# Текст вопроса
 
 {question}
@@ -62,6 +64,26 @@ def download_appeals(tournament_id, packet):
         if item["appeal_type"] == "A":
             item["appeal_answer"] = appeal["answer"]
         result.append(item)
+    return result
+
+
+def parse_from_text(text_file, packet):
+    with open(text_file, encoding="utf8") as f:
+        appeals = f.read().split(APPEAL_SEP)
+    appeals = [RE_APPEAL.search(a) for a in appeals if RE_APPEAL.search(a)]
+    result = []
+    for appeal in appeals:
+        qn = int(appeal.group("question_number"))
+        result.append(
+            {
+                "appeal_id": int(appeal.group("id")),
+                "appeal_type": appeal.group("type"),
+                "question_number": qn,
+                "appeal_text": appeal.group("appeal_text").replace("\r", "").strip(),
+                "appeal_answer": appeal.group("answer"),
+                "question_text": packet.get(qn, ""),
+            }
+        )
     return result
 
 
@@ -234,7 +256,7 @@ def trello_load():
     token_path = os.path.join(get_chgksuite_dir(), ".trello_token")
     with open(token_path) as f:
         token = f.read().strip()
-    with open("trello.json") as f:
+    with open(os.path.join(resourcedir, "trello.json")) as f:
         trello_json = json.load(f)
     trello_json["params"]["token"] = token
     return trello_json
@@ -308,6 +330,7 @@ def download_verdicts(args, appeals, trello_json):
     to_xlsx = [header] + [to_xlsx_row(appeal) for appeal in parsed_appeals]
     xlsx_fn = "tournament-appeals-{}.xlsx".format(args.tournament_id)
     pyexcel.save_as(dest_file_name=xlsx_fn, array=to_xlsx)
+    print(f"verdicts exported to {xlsx_fn}!")
 
 
 def main():
@@ -318,6 +341,7 @@ def main():
     parser.add_argument("--list_name", "-l")
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--packet", "-p")
+    parser.add_argument("--from_text", "-ft", action="store_true")
     parser.add_argument("--verdicts", "-v", action="store_true")
     args = parser.parse_args()
 
@@ -342,7 +366,15 @@ def main():
     appeals = []
     for tournament_id in args.tournament_id.split(","):
         print(f"downloading appeals from {tournament_id}...")
-        appeals.extend(download_appeals(tournament_id, packet))
+        if args.from_text:
+            file_name = f"tournament-appeals-{tournament_id}.txt"
+            _appeals = parse_from_text(file_name, packet)
+        else:
+            _appeals = download_appeals(tournament_id, packet)
+        if _appeals:
+            print(f"found appeals for tournament {tournament_id}")
+        appeals.extend(_appeals)
+
 
     formatted_appeals = sorted(
         [format_appeal(a) for a in appeals],
