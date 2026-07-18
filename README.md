@@ -1,3 +1,5 @@
+> **Основной репозиторий этого проекта — https://code.pecheny.me/pecheny/trello_arbiter, пожалуйста, создавайте issues там.**
+
 # trello_arbiter
 
 Надо написать конфиг по образцу ovsch20_1.toml:
