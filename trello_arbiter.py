@@ -46,7 +46,7 @@ def reddit_format_question(question):
 
 def download_appeals(tournament_id, packet):
     req = requests.get(
-        f"https://api.rating.chgk.net/tournaments/{tournament_id}/appeals.json"
+        f"https://api.rating.chgk.info/tournaments/{tournament_id}/appeals.json"
     )
     if req.status_code != 200:
         sys.stderr.write("Requests error: {} {}\n".format(req.status_code, req.text))
